@@ -1,0 +1,133 @@
+# AI/LLM Configuration
+# staging api
+# openai_endpoint: https://api-stg.rdsec.trendmicro.com/stag/aiendpoint/v1/
+# prod api
+openai_endpoint: https://api.rdsec.trendmicro.com/prod/aiendpoint/v1/
+model_name: gpt-4o-mini
+
+# Threat Intelligence Sources
+sources:
+  tier_1:  # Critical sources - daily monitoring
+    kubernetes:
+      url: https://k8s.io/docs/reference/issues-security/official-cve-feed/index.json
+      frequency: daily
+      enabled: true
+    docker_security:
+      url: https://docs.docker.com/security/
+      frequency: daily
+      enabled: true
+    nvd:
+      url: https://services.nvd.nist.gov/rest/json/cves/2.0
+      frequency: daily
+      enabled: true
+      api_key: null  # Add NVD API key for higher rate limits
+  
+  tier_2:  # Important sources - 2-3x weekly
+    cisa_kev:
+      url: https://www.cisa.gov/sites/default/files/feeds/known_exploited_vulnerabilities.json
+      frequency: twice_weekly
+      enabled: false
+    redhat_security:
+      url: https://access.redhat.com/hydra/rest/securitydata/cve.json
+      frequency: twice_weekly
+      enabled: false
+  
+  tier_3:  # Additional sources - weekly
+    github_advisories:
+      url: https://api.github.com/advisories
+      frequency: weekly
+      enabled: false
+      api_key: null  # Add GitHub token for authentication
+
+# Collection Configuration
+collection:
+  days_back: 30  # How many days of historical data to collect
+  timeout: 10  # Request timeout in seconds
+  retry_attempts: 3
+  user_agent: "Container-Security-Threat-Intel-Platform/1.0"
+
+# Analysis Configuration
+analysis:
+  demo_mode: true  # Use demo CVEs if sources fail
+  min_severity: LOW  # Minimum severity to process (LOW, MEDIUM, HIGH, CRITICAL)
+  container_keywords:
+    - container
+    - docker
+    - kubernetes
+    - k8s
+    - containerd
+    - runc
+    - pod
+    - orchestration
+
+# ML Configuration
+ml_config:
+  similarity_threshold: 0.75  # Correlation threshold (0.0-1.0)
+  clustering_algorithm: dbscan
+  min_cluster_size: 2
+  max_correlations: 10  # Maximum correlations to display
+  tfidf_max_features: 1000
+
+# Output Configuration
+output:
+  formats:
+    - json
+    - markdown
+    - stix  # STIX 2.1 format for threat intelligence platforms
+  export_directory: ./layer4_outputs
+  timestamp_format: "%Y%m%d_%H%M%S"
+  pretty_print: true
+
+# Agent Configuration
+agents:
+  collection_agent:
+    schedule: "0 */6 * * *"  # Every 6 hours (cron format)
+    max_runtime: 300  # Max seconds per run
+    enabled: true
+  
+  analysis_agent:
+    schedule: "0 */8 * * *"  # Every 8 hours
+    max_runtime: 600
+    enabled: true
+  
+  correlation_agent:
+    schedule: "0 */12 * * *"  # Twice daily
+    max_runtime: 900
+    enabled: true
+
+# Database Configuration
+database:
+  postgres:
+    host: localhost
+    port: 5432
+    database: threat_intel
+    username: postgres
+    password: ${POSTGRES_PASSWORD}  # Use environment variable
+  
+  neo4j:
+    uri: bolt://localhost:7687
+    username: neo4j
+    password: ${NEO4J_PASSWORD}  # Use environment variable
+  
+  redis:
+    host: localhost
+    port: 6379
+    db: 0
+
+# Monitoring & Alerting
+monitoring:
+  prometheus:
+    enabled: true
+    port: 9090
+  
+  alerting:
+    critical_threshold: true  # Alert on CRITICAL CVEs
+    slack_webhook: ${SLACK_WEBHOOK_URL}
+    email_recipients:
+      - security-team@example.com
+
+# Demo/Presentation Configuration
+demo:
+  website_url: https://labs.watchtowr.com
+  use_cached_data: true
+  show_debug_logs: true
