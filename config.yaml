@@ -1,8 +1,7 @@
 # AI/LLM Configuration
-# staging api
-# openai_endpoint: https://api-stg.rdsec.trendmicro.com/stag/aiendpoint/v1/
-# prod api
-openai_endpoint: https://api.rdsec.trendmicro.com/prod/aiendpoint/v1/
+# Note: Set OPENAI_BASE_URL in .env file
+# Example: OPENAI_BASE_URL=https://api.openai.com/v1
+openai_endpoint: ${OPENAI_BASE_URL}  # Set in environment variable
 model_name: gpt-4o-mini
 
 # Threat Intelligence Sources

@@ -5,6 +5,11 @@ Verify that confidence field is ALWAYS populated
 """
 
 import os
+import sys
+
+# Add parent directory to path for imports
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
 from dotenv import load_dotenv
 import openai
 from schemas import BEHAVIOR_EXTRACTION_SCHEMA, RELEVANCE_SCHEMA, ATTACK_PRESENCE_SCHEMA

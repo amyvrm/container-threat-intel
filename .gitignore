@@ -97,3 +97,15 @@ GIT_PUSH_GUIDE.md
 # Alternative implementations (not core)
 *_ollama.py
 information_sourcing.html
+
+# Local database files
+threat_intel.db
+*.db
+*.sqlite
+*.sqlite3
+
+# macOS
+.DS_Store
+
+# IDE
+.claude/

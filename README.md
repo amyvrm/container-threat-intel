@@ -83,15 +83,23 @@ An automated threat intelligence platform that uses GPT-4o-mini to extract attac
 ```bash
 # Create .env file
 cat > .env <<EOF
+# OpenAI Configuration (required)
 OPENAI_API_KEY=your_api_key_here
+OPENAI_BASE_URL=https://api.openai.com/v1
+
+# Database Configuration
 POSTGRES_HOST=localhost
 POSTGRES_PORT=5432
 POSTGRES_USER=postgres
 POSTGRES_PASSWORD=your_password
 POSTGRES_DB=threat_intel
+
+# Redis Configuration
 REDIS_URL=redis://localhost:6379/0
 EOF
 ```
+
+**Note**: If using Trend Micro's internal AI endpoint, set `OPENAI_BASE_URL` accordingly.
 
 ### 2. Start Infrastructure
 
