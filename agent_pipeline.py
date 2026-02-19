@@ -47,10 +47,18 @@ CONTAINER_MECHANISM_KEYWORDS = [
 
 
 def load_config():
-    """Load configuration from YAML file."""
+    """Load configuration from YAML file with environment variable expansion."""
     try:
         with open(CONFIG_PATH, "r") as config_file:
-            return yaml.safe_load(config_file)
+            config_str = config_file.read()
+            # Expand environment variables like ${OPENAI_BASE_URL}
+            pattern = r'\$\{([^}]+)\}'
+            def replacer(match):
+                var_name = match.group(1)
+                return os.getenv(var_name, match.group(0))
+
+            config_str = re.sub(pattern, replacer, config_str)
+            return yaml.safe_load(config_str)
     except Exception as e:
         print(f"Error loading configuration: {e}")
         return None
@@ -62,6 +70,7 @@ if config:
     openai.api_key = api_key
     openai.api_type = "openai"
     model_name = config["model_name"]
+    print(f"✅ OpenAI configured: {openai.base_url}")
 else:
     print("Configuration not loaded. Exiting.")
     exit(1)
