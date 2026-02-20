@@ -63,13 +63,49 @@ EOF
 
 ### 2. Start Infrastructure
 
+**Option A: Automated Setup (Recommended)**
 ```bash
-# Start PostgreSQL + Redis
+# Run the setup script
+./setup.sh
+```
+
+**Option B: Manual Setup**
+```bash
+# Start PostgreSQL + Redis with docker-compose
 docker-compose up -d postgres redis
 
-# Run database migrations
-docker exec threat-intel-postgres psql -U postgres -d threat_intel -f migrations/add_url_tracking.sql
-docker exec threat-intel-postgres psql -U postgres -d threat_intel -f migrations/add_ioc_storage.sql
+# Wait for PostgreSQL to be ready (may take 10-30 seconds)
+until docker exec threat-intel-postgres pg_isready -U postgres > /dev/null 2>&1; do
+  echo "Waiting for PostgreSQL..."
+  sleep 1
+done
+echo "✅ PostgreSQL is ready"
+
+# Run database migrations (in order)
+# Note: migrations/ folder is mounted as volume in docker-compose
+docker exec threat-intel-postgres psql -U postgres -d threat_intel -f /migrations/schema.sql
+docker exec threat-intel-postgres psql -U postgres -d threat_intel -f /migrations/add_url_tracking.sql
+docker exec threat-intel-postgres psql -U postgres -d threat_intel -f /migrations/add_ioc_storage.sql
+```
+
+**Alternative: Run migrations from host**
+```bash
+# If docker-compose volume mount doesn't work, run from host:
+docker exec -i threat-intel-postgres psql -U postgres -d threat_intel < migrations/schema.sql
+docker exec -i threat-intel-postgres psql -U postgres -d threat_intel < migrations/add_url_tracking.sql
+docker exec -i threat-intel-postgres psql -U postgres -d threat_intel < migrations/add_ioc_storage.sql
+```
+
+**Verify Setup**
+```bash
+# Check containers are running
+docker ps | grep threat-intel
+
+# Check database has tables
+docker exec threat-intel-postgres psql -U postgres -d threat_intel -c "\dt"
+
+# Check behavior count
+docker exec threat-intel-postgres psql -U postgres -d threat_intel -c "SELECT COUNT(*) FROM behaviors;"
 ```
 
 ### 3. Install Dependencies
@@ -88,9 +124,10 @@ npm install
 **Terminal 1: Start Backend API**
 ```bash
 cd agentic-threat-intel
-python api_server.py
+python -m uvicorn api.main:app --host 0.0.0.0 --port 8000 --reload
 # API: http://localhost:8000
 # Docs: http://localhost:8000/docs
+# Health: http://localhost:8000/api/v1/health
 ```
 
 **Terminal 2: Start Frontend**

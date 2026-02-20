@@ -408,7 +408,7 @@ if __name__ == "__main__":
             "https://blog.trailofbits.com/feed/",
         ]
     
-    # Option 2: Social media posts (Twitter, Reddit, GitHub)
+    # Option 2: Social media posts (Twitter, Linked)
     # Uncomment to enable social media monitoring:
     # social_posts = social.get_all_posts()
     # for post in social_posts[:10]:  # Process top 10 by engagement
