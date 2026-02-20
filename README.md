@@ -100,10 +100,18 @@ npm run dev
 # Dashboard: http://localhost:5173
 ```
 
-**Terminal 3: Run Collection**
+**Terminal 3: Run Article Collection**
 ```bash
 cd agentic-threat-intel
 python agent_pipeline.py
+# Collects from security blogs (Unit42, Sysdig, Aquasec, etc.)
+```
+
+**Terminal 4: Run GitHub POC Collection (Optional)**
+```bash
+cd agentic-threat-intel
+python github_poc_collector.py
+# Collects proof-of-concept exploits from GitHub
 ```
 
 ---
