@@ -738,23 +738,29 @@ class ThreatIntelDB:
                          behavior_text: str, category: str,
                          mitre_technique: Optional[str],
                          severity: str, cves: List[str],
-                         metadata: Dict[str, Any]) -> int:
+                         iocs: List[str] = None,
+                         metadata: Dict[str, Any] = None) -> int:
         """
-        Save GitHub PoC/exploit as behavior.
+        Save GitHub PoC/exploit as behavior with IOCs.
 
         Args:
-            source_url: GitHub repository URL
-            source_type: 'github_poc'
+            source_url: GitHub repository URL or ExploitDB URL
+            source_type: 'github_poc' or 'exploitdb'
             behavior_text: Extracted attack behavior
             category: container/kubernetes/cloud/host
             mitre_technique: MITRE ATT&CK technique ID
             severity: LOW/MEDIUM/HIGH/CRITICAL
             cves: List of CVE IDs mentioned
+            iocs: List of IOCs (file paths, commands, IPs, etc.)
             metadata: Additional metadata (repo name, stars, etc.)
 
         Returns:
             behavior_id
         """
+        if iocs is None:
+            iocs = []
+        if metadata is None:
+            metadata = {}
         with self._get_connection() as conn:
             with conn.cursor(cursor_factory=RealDictCursor) as cursor:
                 # First, save as an article (source_tier=99 for PoCs)
@@ -791,10 +797,10 @@ class ThreatIntelDB:
                     mitre_technique,
                     severity,
                     0.95,  # High confidence for PoCs with code
-                    source_url,  # NEW: GitHub repo URL
-                    'github_poc',  # NEW: Mark as GitHub POC
-                    metadata.get('stars', 0),  # NEW: Star count
-                    metadata.get('repo_name', 'Unknown')  # NEW: Repo name
+                    source_url,
+                    source_type,  # Use the parameter instead of hardcoded value
+                    metadata.get('stars', 0),
+                    metadata.get('repo_name', 'Unknown')
                 ))
                 behavior_id = cursor.fetchone()['id']
 
@@ -813,8 +819,21 @@ class ThreatIntelDB:
                         True
                     ))
 
+                # Save IOCs if provided
+                for ioc in iocs:
+                    cursor.execute("""
+                        INSERT INTO iocs (
+                            behavior_id, ioc_type, ioc_value
+                        ) VALUES (%s, %s, %s)
+                        ON CONFLICT DO NOTHING
+                    """, (
+                        behavior_id,
+                        'mixed',  # Type classification can be enhanced later
+                        ioc
+                    ))
+
                 conn.commit()
-                logger.info(f"✓ Saved GitHub PoC: {metadata.get('repo_name')} (behavior_id: {behavior_id})")
+                logger.info(f"✓ Saved {source_type}: {metadata.get('repo_name', 'Unknown')} (behavior_id: {behavior_id}, {len(iocs)} IOCs)")
                 return behavior_id
 
     # ========================================================================

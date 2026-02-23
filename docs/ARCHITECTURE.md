@@ -8,19 +8,19 @@
 ## 🏗️ System Architecture Overview
 
 ```
-┌─────────────────────────────────────────────────────────────────┐
-│                    DATA COLLECTION LAYER                         │
-├─────────────────────────────────────────────────────────────────┤
-│                                                                  │
-│  📰 Security Blogs (RSS/Atom)    🔬 GitHub POC Repositories     │
-│  ├─ Unit42                       ├─ Container escape exploits   │
-│  ├─ Sysdig                       ├─ Kubernetes attacks          │
-│  ├─ Aquasec                      ├─ CVE proof-of-concepts       │
-│  ├─ CrowdStrike                  └─ Red team tools              │
-│  └─ Trail of Bits                                               │
-│                                                                  │
+┌─────────────────────────────────────────────────────────────────---┐
+│                    DATA COLLECTION LAYER                           │
+├────────────────────────────────────────────────────────────────---─┤
+│                                                                    │
+│  📰 Security Blogs (RSS/Atom)    🔬 GitHub POC Repositories         |
+│  ├─ Unit42                       ├─ Container escape exploits      │
+│  ├─ Sysdig                       ├─ Kubernetes attacks             │
+│  ├─ Aquasec                      ├─ CVE proof-of-concepts          │
+│  ├─ CrowdStrike                  └─ Red team tools                 │
+│  └─ Trail of Bits                                                  │
+│                                                                    │
 │         ↓ agent_pipeline.py              ↓ github_poc_collector.py │
-└─────────────────────────────────────────────────────────────────┘
+└───────────────────────────────────────────────────────────────---──┘
                           │
                           ▼
 ┌─────────────────────────────────────────────────────────────────┐
@@ -91,13 +91,6 @@
 │  │ • Factors: technique, environment, confidence, CVE       │   │
 │  │ • Output: LOW | MEDIUM | HIGH | CRITICAL                 │   │
 │  │ Duration: <100ms                                         │   │
-│  └─────────────────────────────────────────────────────────┘   │
-│                      ↓                                           │
-│  Layer 5: Detection Rule Generation (FUTURE)                    │
-│  ┌─────────────────────────────────────────────────────────┐   │
-│  │ • Falco rules (container runtime security)               │   │
-│  │ • Sigma rules (SIEM detection)                           │   │
-│  │ • Store in detection_rules table                         │   │
 │  └─────────────────────────────────────────────────────────┘   │
 └─────────────────────────────────────────────────────────────────┘
                           │

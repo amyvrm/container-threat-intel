@@ -186,7 +186,6 @@ Detailed documentation is available in the [docs/](docs/) folder:
 
 - **OpenAI Structured Outputs**: https://platform.openai.com/docs/guides/structured-outputs
 - **MITRE ATT&CK**: https://attack.mitre.org/
-- **Falco Rules**: https://falco.org/docs/rules/
 
 ---
 

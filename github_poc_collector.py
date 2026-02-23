@@ -9,10 +9,16 @@ import re
 import json
 import time
 import requests
+import openai
 from datetime import datetime, timedelta
 from typing import List, Dict, Optional
 from database import ThreatIntelDB
 from core.event_bus import ThreatEventBus
+from schemas import BEHAVIOR_EXTRACTION_SCHEMA
+from prompts import BEHAVIOR_EXTRACTION_PROMPT
+from dotenv import load_dotenv
+
+load_dotenv()
 
 class GitHubPoCCollector:
     def __init__(self):
@@ -21,11 +27,129 @@ class GitHubPoCCollector:
         self.github_token = os.getenv('GITHUB_TOKEN')  # Optional, for higher rate limits
         self.session = requests.Session()
 
+        # Initialize OpenAI client for IOC extraction
+        self.openai_client = openai.OpenAI(
+            api_key=os.getenv("OPENAI_API_KEY"),
+            base_url=os.getenv("OPENAI_BASE_URL")
+        )
+
         if self.github_token:
             self.session.headers.update({
                 'Authorization': f'token {self.github_token}',
                 'Accept': 'application/vnd.github.v3+json'
             })
+
+        # Exclusion patterns (Stage 1 filtering) - refined from colleague's suggestion
+        # Only exclude scanner/testing tools, not exploit frameworks
+        self.exclusion_patterns = [
+            'vulnerability scanner', 'security scanner', 'scanning tool',
+            'awesome-', 'awesome list', 'vuln-list', '-collection',
+            'trivy', 'nuclei', 'clair', 'grype', 'anchore',
+            'tutorial', 'learning', 'course', 'training',
+            'template', 'boilerplate'
+        ]
+
+        # Inclusion keywords (Stage 2 filtering) - must have at least one
+        self.inclusion_keywords = [
+            'poc', 'proof-of-concept', 'proof of concept', 'exploit',
+            'cve-', 'bypass', '0day', 'zero-day', 'vulnerability',
+            'attack', 'weaponized'
+        ]
+
+    def filter_exclusions(self, repo: Dict) -> bool:
+        """
+        Stage 1: Exclusion filtering - refined from colleague's recommendation
+        Returns True if repo should be EXCLUDED
+        Only excludes scanner/testing frameworks, not exploit code
+        """
+        repo_name = repo.get('full_name', '').lower()
+        description = repo.get('description', '').lower() if repo.get('description') else ''
+
+        combined_text = f"{repo_name} {description}"
+
+        # Don't exclude if it has "framework" WITH any inclusion keywords
+        # This allows "exploit...framework", "poc...framework" but blocks "scanner framework"
+        # CHECK THIS FIRST before other exclusions
+        if 'framework' in combined_text:
+            # Allow if it has any POC/exploit indicators anywhere in the text
+            exploit_indicators = ['exploit', 'poc', 'proof-of-concept', 'proof of concept',
+                                'vulnerability', 'attack', 'escape', 'bypass', '0day', 'zero-day']
+            if any(indicator in combined_text for indicator in exploit_indicators):
+                return False  # Don't exclude - it's an exploit/POC framework
+            # Otherwise exclude (scanner/testing framework)
+            return True
+
+        # Check for exclusion patterns
+        for pattern in self.exclusion_patterns:
+            if pattern in combined_text:
+                return True  # Exclude this repo
+
+        return False  # Don't exclude
+
+    def filter_inclusions(self, repo: Dict) -> bool:
+        """
+        Stage 2: Inclusion filtering - colleague's recommendation
+        Returns True if repo has at least one strong PoC indicator
+        """
+        repo_name = repo.get('full_name', '').lower()
+        description = repo.get('description', '').lower() if repo.get('description') else ''
+
+        combined_text = f"{repo_name} {description}"
+
+        for keyword in self.inclusion_keywords:
+            if keyword in combined_text:
+                return True  # Include this repo
+
+        return False  # Don't include
+
+    def score_repository(self, repo: Dict, cve_id: Optional[str] = None, readme_content: str = '') -> int:
+        """
+        Score repository based on colleague's recommendation:
+        - Base: star count
+        - CVE ID in repo name: +100
+        - Updated within last month: +100
+        - poc or exploit in name: +50 each
+        - PoC phrasing in description: +30
+        """
+        score = repo.get('stargazers_count', 0)
+
+        repo_name = repo.get('full_name', '').lower()
+        description = (repo.get('description', '') or '').lower()
+
+        # CVE ID in repo name
+        if cve_id and cve_id.lower() in repo_name:
+            score += 100
+
+        # Updated within last month
+        try:
+            updated_at = datetime.strptime(repo.get('updated_at', ''), '%Y-%m-%dT%H:%M:%SZ')
+            if (datetime.now() - updated_at).days <= 30:
+                score += 100
+        except:
+            pass
+
+        # POC or exploit in repo name
+        if 'poc' in repo_name:
+            score += 50
+        if 'exploit' in repo_name:
+            score += 50
+
+        # PoC phrasing in description
+        poc_phrases = ['proof of concept', 'proof-of-concept', 'vulnerability', 'exploit code']
+        if any(phrase in description for phrase in poc_phrases):
+            score += 30
+
+        return score
+
+    def verify_cve_in_readme(self, readme_content: str, cve_id: str) -> bool:
+        """
+        Verify that CVE ID actually appears in README - colleague's recommendation
+        Returns True if CVE is found (verified)
+        """
+        if not readme_content or not cve_id:
+            return False
+
+        return cve_id.upper() in readme_content.upper()
 
     def search_github_pocs(self, query: str, days_back: int = 30) -> List[Dict]:
         """
@@ -66,9 +190,69 @@ class GitHubPoCCollector:
         cve_pattern = r'CVE-\d{4}-\d{4,7}'
         return list(set(re.findall(cve_pattern, text, re.IGNORECASE)))
 
+    def extract_iocs_with_ai(self, readme_content: str) -> Dict:
+        """
+        Extract IOCs from README using AI-powered behavior extraction
+        Returns dict with IOCs, CVEs, and behavior description
+        """
+        if not readme_content or len(readme_content) < 50:
+            return {'iocs': [], 'cves': [], 'description': ''}
+
+        try:
+            # Format prompt with README content (truncate if too long)
+            content_snippet = readme_content[:8000]  # Same as agent_pipeline
+            prompt = BEHAVIOR_EXTRACTION_PROMPT.format(content=content_snippet)
+
+            # Call OpenAI with structured output schema
+            response = self.openai_client.chat.completions.create(
+                model="gpt-4o-mini",
+                messages=[{"role": "user", "content": prompt}],
+                temperature=0.2,
+                response_format={
+                    "type": "json_schema",
+                    "json_schema": {
+                        "name": "behavior_extraction",
+                        "schema": BEHAVIOR_EXTRACTION_SCHEMA,
+                        "strict": True
+                    }
+                }
+            )
+
+            # Parse response
+            result = json.loads(response.choices[0].message.content)
+            behaviors = result.get('behaviors', [])
+
+            if not behaviors:
+                return {'iocs': [], 'cves': [], 'description': ''}
+
+            # Aggregate all IOCs and CVEs from all behaviors
+            all_iocs = []
+            all_cves = []
+            descriptions = []
+
+            for behavior in behaviors:
+                all_iocs.extend(behavior.get('iocs', []))
+                all_cves.extend(behavior.get('cves', []))
+                descriptions.append(behavior.get('description', ''))
+
+            # Deduplicate
+            all_iocs = list(set(all_iocs))
+            all_cves = list(set(all_cves))
+
+            return {
+                'iocs': all_iocs,
+                'cves': all_cves,
+                'description': ' | '.join(descriptions[:2])  # Top 2 behaviors
+            }
+
+        except Exception as e:
+            print(f"    [WARNING] IOC extraction failed: {e}")
+            return {'iocs': [], 'cves': [], 'description': ''}
+
     def get_repository_details(self, repo: Dict) -> Optional[Dict]:
         """
         Get detailed information about a repository
+        Enhanced with colleague's 2-stage filtering and scoring
 
         Args:
             repo: Repository object from GitHub API
@@ -77,6 +261,17 @@ class GitHubPoCCollector:
             Dictionary with PoC details
         """
         repo_name = repo['full_name']
+
+        # Stage 1: Exclusion filtering (colleague's suggestion)
+        if self.filter_exclusions(repo):
+            print(f"  ⊘ Excluded (scanner/framework): {repo_name}")
+            return None
+
+        # Stage 2: Inclusion filtering (colleague's suggestion)
+        if not self.filter_inclusions(repo):
+            print(f"  ⊘ Excluded (no PoC indicators): {repo_name}")
+            return None
+
         readme_url = f"https://api.github.com/repos/{repo_name}/readme"
 
         try:
@@ -90,28 +285,57 @@ class GitHubPoCCollector:
             else:
                 readme_content = repo.get('description', '')
 
-            # Extract CVEs mentioned
-            cves = self.extract_cve_from_text(readme_content)
-            cves.extend(self.extract_cve_from_text(repo.get('description', '')))
-            cves = list(set(cves))  # Deduplicate
+            # Extract IOCs and CVEs with AI (NEW: colleague's suggestion)
+            print(f"    [AI] Extracting IOCs from README...")
+            ai_extraction = self.extract_iocs_with_ai(readme_content)
 
-            # Determine if it's a real exploit/PoC
-            exploit_indicators = [
-                'exploit', 'poc', 'proof of concept', 'vulnerability',
-                'cve', 'attack', 'bypass', 'privilege escalation'
-            ]
+            # Extract CVEs with regex (fallback)
+            regex_cves = self.extract_cve_from_text(readme_content)
+            regex_cves.extend(self.extract_cve_from_text(repo.get('description', '')))
 
-            description_lower = (repo.get('description', '') + ' ' + readme_content).lower()
-            is_exploit = any(indicator in description_lower for indicator in exploit_indicators)
+            # Merge AI-extracted CVEs with regex CVEs
+            cves = list(set(ai_extraction.get('cves', []) + regex_cves))
 
-            if not is_exploit:
+            # Get IOCs from AI extraction
+            iocs = ai_extraction.get('iocs', [])
+            behavior_description = ai_extraction.get('description', '')
+
+            # README verification for CVE (colleague's suggestion)
+            cve_verified = False
+            if cves:
+                cve_verified = self.verify_cve_in_readme(readme_content, cves[0])
+
+            # Calculate score (colleague's suggestion)
+            cve_id = cves[0] if cves else None
+            score = self.score_repository(repo, cve_id, readme_content)
+
+            # Skip low-scoring repos (score < 10)
+            if score < 10:
+                print(f"  ⊘ Excluded (score too low: {score}): {repo_name}")
                 return None
 
             # Extract attack techniques from description/readme
-            behavior_text = self._extract_behavior(readme_content, repo.get('description', ''))
+            # Use AI-extracted behavior if available, else fallback to regex extraction
+            if behavior_description:
+                behavior_text = behavior_description
+            else:
+                behavior_text = self._extract_behavior(readme_content, repo.get('description', ''))
 
             # Determine category
+            description_lower = (repo.get('description', '') + ' ' + readme_content).lower()
             category = self._determine_category(description_lower)
+
+            # Determine reliability based on score and verification
+            if score > 150 and cve_verified:
+                reliability = 'VERY_HIGH'
+            elif score > 100 or cve_verified:
+                reliability = 'HIGH'
+            elif score > 50:
+                reliability = 'MEDIUM'
+            else:
+                reliability = 'LOW'
+
+            print(f"    [IOC] Extracted {len(iocs)} IOCs, {len(cves)} CVEs")
 
             return {
                 'source_type': 'github_poc',
@@ -124,7 +348,11 @@ class GitHubPoCCollector:
                 'stars': repo.get('stargazers_count', 0),
                 'updated_at': repo.get('updated_at'),
                 'exploit_code_available': True,
-                'reliability': 'HIGH' if repo.get('stargazers_count', 0) > 10 else 'MEDIUM'
+                'reliability': reliability,
+                'score': score,  # NEW: colleague's scoring
+                'cve_verified': cve_verified,  # NEW: README verification
+                'readme_content': readme_content,  # Store for later IOC extraction
+                'iocs': iocs  # NEW: AI-extracted IOCs
             }
 
         except Exception as e:
@@ -272,7 +500,7 @@ class GitHubPoCCollector:
                 # Score severity
                 severity = self.score_severity(poc_data)
 
-                # Save to database
+                # Save to database (with IOCs)
                 behavior_id = self.db.save_poc_behavior(
                     source_url=poc_data['source_url'],
                     source_type='github_poc',
@@ -281,6 +509,7 @@ class GitHubPoCCollector:
                     mitre_technique=mitre_technique,
                     severity=severity,
                     cves=poc_data['cves'],
+                    iocs=poc_data.get('iocs', []),  # NEW: AI-extracted IOCs
                     metadata={
                         'repo_name': poc_data['repo_name'],
                         'stars': poc_data['stars'],
