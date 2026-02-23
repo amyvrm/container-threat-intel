@@ -402,10 +402,12 @@ if __name__ == "__main__":
     feed_list = [
             "https://unit42.paloaltonetworks.com/feed/",
             "https://sysdig.com/blog/feed/",
-            "https://blog.aquasec.com/rss.xml", 
+            "https://blog.aquasec.com/rss.xml",
+            "https://www.wiz.io/blog/rss.xml",  # NEW: Wiz blog (colleague recommendation)
             "https://www.crowdstrike.com/blog/feed/",
             "https://research.nccgroup.com/feed/",
             "https://blog.trailofbits.com/feed/",
+            "https://labs.watchtowr.com/feed/",  # NEW: WatchTowr Labs (container exploits)
         ]
     
     # Option 2: Social media posts (Twitter, Linked)
